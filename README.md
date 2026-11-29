@@ -227,8 +227,7 @@ The Kafka message includes headers for:
 - Producer idempotence is enabled with `EnableIdempotence=true`; this configures Kafka's producer idempotence feature to deduplicate identical broker retries.
 - Press **R** in the producer to retry failed deliveries.
 - Successfully reprocessed messages are removed from RocksDB.
-- The consumer starts from the earliest offset (`AutoOffsetReset=Earliest`) for new consumer groups.
-- The consumer currently enables automatic offset commits (`EnableAutoCommit=true`); offsets are therefore managed by the Kafka consumer rather than by a manual `EnableAutoOffsetStore=false`/`StoreOffset()` workflow. This configuration can provide at-least-once delivery behavior, but it should not be described as effectively exactly-once processing end to end.
+- The consumer starts from the earliest offset (`AutoOffsetReset=Earliest`) for new consumer groups and ensures **at-least-once** delivery by disabling automatic offset storage (`EnableAutoOffsetStore=false`) and calling `StoreOffset()` only after message deserialization and processing complete.
 
 ## Future Improvements / Roadmap
 
