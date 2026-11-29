@@ -43,7 +43,17 @@ public class Worker : BackgroundService
                         continue;
                     }
 
+                    if (result.IsPartitionEOF)
+                    {
+                        _logger.LogInformation("End of partition! topic: {Topic}, Partition: {Partition}, Offset: {Offset}", 
+                            result.Topic, result.Partition, result.Offset);
+
+                        continue;
+                    }
+
                     await HandleMessage(result, stoppingToken);
+
+                    _consumer.StoreOffset(result);
                 }
                 catch (ConsumeException ex)
                 {
