@@ -2,103 +2,103 @@ using Confluent.Kafka;
 using Confluent.SchemaRegistry;
 using Confluent.SchemaRegistry.Serdes;
 using ConsumerOpenSky.Models;
+using ConsumerOpenSky.Models.Config;
+using Microsoft.Extensions.Options;
 
 namespace ConsumerOpenSky;
 
 public class Worker : BackgroundService
 {
-    private const string TopicName = "flight-data";
     private readonly IConsumer<string, byte[]> _consumer;
     private ProtobufDeserializer<FlightState> _protobufDeserializer;
     private readonly ILogger<Worker> _logger;
-    private int _messages_read = 1;
+    private readonly IOptions<ConsumerWorkerConfig> _consumerWorkerOptions;
+    private int _messagesRead = 1;
 
-    public Worker(IConsumer<string, byte[]> consumer, ISchemaRegistryClient schemaRegistry, ILogger<Worker> logger)
+    public Worker(IConsumer<string, byte[]> consumer, ISchemaRegistryClient schemaRegistry, ILogger<Worker> logger, IOptions<ConsumerWorkerConfig> consumerWorkerOptions)
     {
         _consumer = consumer;
         _protobufDeserializer = new(schemaRegistry);
         _logger = logger;
+        _consumerWorkerOptions = consumerWorkerOptions;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Consumer initialization.");
+        var topicName = _consumerWorkerOptions.Value.TopicName;
+        _logger.LogInformation("Consumer initialization. Subscribing to {Topic}", topicName);
 
-        _consumer.Subscribe(TopicName);
+        _consumer.Subscribe(topicName);
         
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            _logger.LogInformation("Press S to consume messages, Q to stop.");
-
-            var key = await Task.Run(() => Console.ReadKey(intercept: true), stoppingToken);
-
-            if (key.Key == ConsoleKey.S) {
-                try
-                {
-                    _logger.LogInformation("Consuming message...");
-                    var result = _consumer.Consume(TimeSpan.FromSeconds(20)); // Seconds to wait for a message
-                    if (result == null)
-                    {
-                        _logger.LogInformation("No message received.");
-                        continue;
-                    }
-
-                    if (result.IsPartitionEOF)
-                    {
-                        _logger.LogInformation("End of partition! topic: {Topic}, Partition: {Partition}, Offset: {Offset}", 
-                            result.Topic, result.Partition, result.Offset);
-
-                        continue;
-                    }
-
-                    await HandleMessage(result, stoppingToken);
-
-                    _consumer.StoreOffset(result);
-                }
-                catch (ConsumeException ex)
-                {
-                    if (ex.Error.Code == ErrorCode.UnknownTopicOrPart)
-                    {
-                        _logger.LogInformation($"Error: The subscribed topic is not available. Details: {ex.Error.Reason}");
-                        _logger.LogInformation("Please check the topic and try again.");
-                        _consumer.Subscribe(TopicName);
-                    }
-                    else
-                    {
-                        _logger.LogError($"Other Kafka consume error: {ex.Error.Reason}");
-                        throw;
-                    }
-                }
-            }
-            else if (key.Key == ConsoleKey.Q)
+            while (!stoppingToken.IsCancellationRequested)
             {
-                _logger.LogInformation("Shutting down worker...");
-                break;
+                await RunConsumeCycleAsync(stoppingToken);
             }
         }
-
-        _consumer.Close();
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Cancellation requested.");
+        }
+        finally
+        {
+            _consumer.Close();
+        }
     }
 
+    protected async Task RunConsumeCycleAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = _consumer.Consume(cancellationToken);
+            if (result == null)
+                return;
 
-    protected virtual async Task HandleMessage(ConsumeResult<string, byte[]> result, CancellationToken cancellationToken)
+            if (result.IsPartitionEOF)
+            {
+                _logger.LogInformation(
+                    "End of partition! Topic: {Topic}, Partition: {Partition}, Offset: {Offset}",
+                    result.Topic, result.Partition, result.Offset);
+                return;
+            }
+
+            await HandleMessage(result, cancellationToken);
+
+            _consumer.StoreOffset(result);
+        }
+        catch (ConsumeException ex) when (ex.Error.Code == ErrorCode.UnknownTopicOrPart)
+        {
+            _logger.LogWarning("Topic not available yet ({Reason}). Retrying in 5s...", ex.Error.Reason);
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+        }
+        catch (ConsumeException ex)
+        {
+            _logger.LogError(ex, "Other Kafka consume error: {Reason}", ex.Error.Reason);
+            throw;
+        }
+    }
+
+    protected async Task HandleMessage(ConsumeResult<string, byte[]> result, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Mensagem recebida");
 
         var context = new SerializationContext(MessageComponentType.Value, result.Topic);
-        
+
         FlightState flight = await _protobufDeserializer.DeserializeAsync(
-            result.Message.Value, 
-            isNull: false, 
+            result.Message.Value,
+            isNull: false,
             context
         );
 
-        _logger.LogInformation("Mensagem recebida - ICAO24: {Icao24}, País: {OriginCountry}", 
-            flight.Icao24, 
+        _logger.LogInformation(
+            "[{Count}] Partition: {Partition} | Offset: {Offset} | ICAO24: {Icao24} | País: {OriginCountry}",
+            _messagesRead,
+            result.Partition.Value,
+            result.Offset.Value,
+            flight.Icao24,
             flight.OriginCountry);
 
-        _logger.LogInformation("Mensagens recebidas - {_messages_read}", _messages_read);
-
-        _messages_read++;
+        _messagesRead++;
     }
 }

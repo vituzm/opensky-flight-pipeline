@@ -1,4 +1,5 @@
 using ConsumerOpenSky;
+using ConsumerOpenSky.Models.Config;
 using Microsoft.Extensions.Options;
 using Confluent.Kafka;
 using Confluent.SchemaRegistry;
@@ -7,6 +8,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddHostedService<Worker>();
 
 builder.Services.Configure<ConsumerConfig>(builder.Configuration.GetSection("KafkaConsumer"));
+builder.Services.Configure<ConsumerWorkerConfig>(builder.Configuration.GetSection("ConsumerWorker"));
 builder.Services.Configure<SchemaRegistryConfig>(builder.Configuration.GetSection("SchemaRegistry"));
 
 builder.Services.AddSingleton<IConsumer<string, byte[]>>(obj =>
