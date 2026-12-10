@@ -26,7 +26,7 @@ flowchart LR
 
 ## Features
 
-- Manual on-demand OpenSky data ingestion
+- Automatically OpenSky data ingestion
 - Geographic bounding-box filtering
 - Protobuf serialization for Kafka messages
 - Kafka headers containing API timestamp, source, and query parameters
@@ -171,11 +171,7 @@ Open a terminal at the repository root:
 dotnet run --project ProducerOpenSky
 ```
 
-Producer commands:
-
-- **S** — fetch and publish the current OpenSky data
-- **R** — reprocess messages saved in RocksDB
-- **Q** — stop the producer
+The producer will run periodically (default 180 seconds) the data ingestion.
 
 ### 4. Run the consumer
 
@@ -184,11 +180,6 @@ Open a second terminal:
 ```powershell
 dotnet run --project ConsumerOpenSky
 ```
-
-Consumer commands:
-
-- **S** — consume one message with a 20-second timeout
-- **Q** — stop the consumer
 
 A consumed flight is logged with ICAO24 and origin country information.
 
@@ -225,7 +216,6 @@ The Kafka message includes headers for:
 - OpenSky requests are retried up to `MaxRetries` times with exponential backoff.
 - Kafka delivery uses `Acks=All` for acknowledgement from all in-sync replicas and stores delivery failures locally through RocksDB.
 - Producer idempotence is enabled with `EnableIdempotence=true`; this configures Kafka's producer idempotence feature to deduplicate identical broker retries.
-- Press **R** in the producer to retry failed deliveries.
 - Successfully reprocessed messages are removed from RocksDB.
 - The consumer starts from the earliest offset (`AutoOffsetReset=Earliest`) for new consumer groups and ensures **at-least-once** delivery by disabling automatic offset storage (`EnableAutoOffsetStore=false`) and calling `StoreOffset()` only after message deserialization and processing complete.
 
