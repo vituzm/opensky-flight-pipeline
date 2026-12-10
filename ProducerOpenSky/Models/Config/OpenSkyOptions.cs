@@ -5,6 +5,7 @@ public class OpenSkyOptions
     public OpenSkyParameters OpenSkyParameters { get; set; } = new();
     public string OpenSkyTopic { get; set; } = string.Empty;
     public int MaxRetries { get; set; } = 0;
+    public int IngestionIntervalSeconds { get; set; } = 180;
 
     public Dictionary<string, string?> ToQueryDictionary()
     {

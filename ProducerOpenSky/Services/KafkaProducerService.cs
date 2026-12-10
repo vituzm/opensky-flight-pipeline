@@ -65,10 +65,15 @@ public class KafkaProducerService : IKafkaProducerService, IDisposable
         });
     }
 
+    public int Flush(TimeSpan timeout)
+    {
+        return _producer.Flush(timeout);
+    }
+
     public void Dispose()
     {
         _logger.LogInformation("Disposing Kafka Producer...");
-        int remainingQueueCount = _producer.Flush(TimeSpan.FromSeconds(60));
+        int remainingQueueCount = Flush(TimeSpan.FromSeconds(60));
 
         if (remainingQueueCount > 0)
         {

@@ -34,20 +34,46 @@ public class Worker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Worker waitint for command. Press 's' to initiate, 'q' to exit. Press 'r' to reproce failed messages.");
-
-        while (!stoppingToken.IsCancellationRequested)
+        var intervalSeconds = _openSkyOptions.Value.IngestionIntervalSeconds;
+        if (intervalSeconds <= 0)
         {
-            var key = await Task.Run(() => Console.ReadKey(intercept: true), stoppingToken);
+            throw new InvalidOperationException("OpenSky:IngestionIntervalSeconds must be greater than zero.");
+        }
 
-            if (key.Key == ConsoleKey.S) await IngestDataAsync();
-            else if (key.Key == ConsoleKey.R) ReprocessData();
-            else if (key.Key == ConsoleKey.Q)
+        var interval = TimeSpan.FromSeconds(intervalSeconds);
+        _logger.LogInformation("Worker initializing. Ingestion interval: 3 minutes.");
+
+        using var timer = new PeriodicTimer(interval);
+
+        try
+        {
+            await RunCycleAsync();
+
+            while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                _logger.LogInformation("Shutting down worker...");
-                break;
+                await RunCycleAsync();
             }
         }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Cancellation requested.");
+        }
+        finally
+        {
+            _logger.LogInformation("Shutting down worker...");
+        }
+    }
+    
+    private async Task RunCycleAsync()
+    {
+        if (_eventFailureRepository.HasData())
+        {
+            _logger.LogInformation("Found {Count} failed messages in RocksDB. Triggering reprocessing...", _eventFailureRepository.GetAllMessageFailures().Count);
+            ReprocessData();
+            _kafkaProducerService.Flush(TimeSpan.FromSeconds(10));
+        }
+
+        await IngestDataAsync();
     }
 
     private async Task IngestDataAsync()
@@ -70,11 +96,11 @@ public class Worker : BackgroundService
 
             _kafkaProducerService.SendMessages(kafkaEvents, onSuccess, onError);
 
-            _logger.LogInformation("Data ingestion completed. Press 's' for new request, 'r' to reprocess failed messages, or 'q' to quit.");
+            _logger.LogInformation("Data ingestion completed. Processing new.");
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogError("OpenSky API unavailable after all retries: {message}. Press 's' to try again.", ex.Message);
+            _logger.LogError("HTTP failure during ingestion (OpenSky API or Schema Registry unreachable): {Message}.", ex.Message);
         }
         catch (Exception ex)
         {
@@ -105,7 +131,6 @@ public class Worker : BackgroundService
             {
                 _logger.LogError($"""
                     Failed to send message with key {e.Key} to topic {e.Topic}. Message remains in RocksDB for reprocessing.
-                    Press 's' for new request, 'r' to reprocess failed messages, or 'q' to quit.
                 """);
             };
 
@@ -130,7 +155,6 @@ public class Worker : BackgroundService
 
             _kafkaProducerService.SendMessage(kafkaEvent, onSuccess, onError);
         }
-        _logger.LogInformation("End of query. 's' for Ingestion, 'r' for Reload, 'q' for Exit.");
     }
 
 }

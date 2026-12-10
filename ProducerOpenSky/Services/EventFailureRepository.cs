@@ -44,7 +44,15 @@ class EventFailureRepository : IEventFailureRepository, IDisposable
         return failedMessages;
     }
 
-
+    public bool HasData()
+    {
+        using var iterator = _db.NewIterator();
+        
+        iterator.SeekToFirst();
+        
+        // Returns true if there is at least one valid key-value pair
+        return iterator.Valid();
+    }
 
     public void RemoveMessage(string key)
     {

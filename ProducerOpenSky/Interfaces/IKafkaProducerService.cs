@@ -15,4 +15,6 @@ public interface IKafkaProducerService
         Action<KafkaEvent> onSuccess,
         Action<KafkaEvent> onError
     );
+
+    int Flush(TimeSpan timeout);
 }
