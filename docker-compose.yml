@@ -2,6 +2,44 @@
 # https://docs.confluent.io/platform/current/installation/docker/image-reference.html
 
 services:
+  producer:
+    build:
+      context: ./ProducerOpenSky
+      dockerfile: Dockerfile
+    image: opensky-producer:dev
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      KafkaProducer__BootstrapServers: "kafka-1:29092,kafka-2:29092,kafka-3:29092" # Sobrescreve a configuracao
+      SchemaRegistry__Url: "http://schema-registry:8081"
+    restart: unless-stopped
+    volumes:
+      - producer-failures:/app/rocksdb_data
+
+  consumer:
+    build:
+      context: ./ConsumerOpenSky
+      dockerfile: Dockerfile
+    image: opensky-consumer:dev
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      KafkaConsumer__BootstrapServers: "kafka-1:29092,kafka-2:29092,kafka-3:29092" # Sobrescreve a configuracao
+      SchemaRegistry__Url: "http://schema-registry:8081"
+    restart: unless-stopped
+
   kafka-1:
     image: confluentinc/cp-server:7.6.0 # CP-Server for the confluent broker metrics
     hostname: kafka-1
@@ -181,3 +219,6 @@ services:
   #     CONTROL_CENTER_MONITORING_INTER_BROKER_MECHANISM: 'gzip'
   #     CONTROL_CENTER_LOG4J_ROOT_LOGLEVEL: 'WARN'
   #     PORT: 9021
+
+volumes:
+  producer-failures:
